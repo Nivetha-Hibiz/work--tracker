@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Work Hours Tracker</title>
+    <style>
+        /* Basic CSS for styling the web page */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f2f5;
+            color: #333;
+        }
+        .container {
+            width: 90%;
+            max-width: 400px;
+            padding: 25px;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        h1 {
+            font-size: 2em;
+            margin-bottom: 20px;
+        }
+        .status-display {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 25px;
+        }
+        .status-display p {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.25em;
+            margin: 10px 0;
+        }
+        .status-display .value {
+            font-weight: bold;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+        button {
+            padding: 15px;
+            font-size: 1.1em;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, opacity 0.2s;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-in { background-color: #28a745; color: white; }
+        .btn-out { background-color: #007bff; color: white; }
+        .btn-end { 
+            background-color: #dc3545; 
+            color: white; 
+            grid-column: 1 / -1; /* Spans the full width */
+        }
+        .summary {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            background-color: #fff3cd;
+            color: #856404;
+            font-weight: bold;
+            display: none; /* Hidden by default */
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>Work Tracker</h1>
+        
+        <div class="status-display">
+            <p>Worked: <span id="workedTime" class="value">00:00:00</span></p>
+            <p>Left: <span id="leftTime" class="value">08:00:00</span></p>
+        </div>
+        
+        <div id="summary" class="summary"></div>
+
+        <div class="buttons">
+            <button id="inBtn" class="btn-in">In</button>
+            <button id="outBtn" class="btn-out" disabled>Out</button>
+            <button id="endBtn" class="btn-end">End Day</button>
+        </div>
+    </div>
+
+    <script>
+        // JavaScript logic for the tracker
+        document.addEventListener('DOMContentLoaded', () => {
+            const workedTimeEl = document.getElementById('workedTime');
+            const leftTimeEl = document.getElementById('leftTime');
+            const summaryEl = document.getElementById('summary');
+            const inBtn = document.getElementById('inBtn');
+            const outBtn = document.getElementById('outBtn');
+            const endBtn = document.getElementById('endBtn');
+
+            const dailyQuota = 8 * 3600; // 8 hours in seconds
+            let state = {
+                totalWorkTime: 0,
+                startTime: null,
+                isWorking: false,
+                isDayEnded: false,
+                lastDate: new Date().toLocaleDateString()
+            };
+
+            // Load state from browser's local storage
+            function loadState() {
+                const savedState = JSON.parse(localStorage.getItem('workTrackerState'));
+                const today = new Date().toLocaleDateString();
+                
+                if (savedState && savedState.lastDate === today) {
+                    state = savedState;
+                } else {
+                    // It's a new day, so reset
+                    localStorage.setItem('workTrackerState', JSON.stringify(state));
+                }
+                updateUI();
+            }
+
+            // Save state to local storage
+            function saveState() {
+                localStorage.setItem('workTrackerState', JSON.stringify(state));
+            }
+
+            // Format time in seconds to HH:MM:SS
+            function formatTime(seconds) {
+                const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
+                const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
+                const s = Math.floor(seconds % 60).toString().padStart(2, '0');
+                return `${h}:${m}:${s}`;
+            }
+
+            // Update UI elements
+            function updateUI() {
+                workedTimeEl.textContent = formatTime(state.totalWorkTime);
+                const remainingTime = Math.max(0, dailyQuota - state.totalWorkTime);
+                leftTimeEl.textContent = formatTime(remainingTime);
+
+                inBtn.disabled = state.isWorking || state.isDayEnded;
+                outBtn.disabled = !state.isWorking || state.isDayEnded;
+                endBtn.disabled = state.isWorking || state.isDayEnded;
+
+                if (state.isDayEnded) {
+                    let message;
+                    if (state.totalWorkTime >= dailyQuota) {
+                        const overtime = state.totalWorkTime - dailyQuota;
+                        message = `Day Complete! Total: ${formatTime(state.totalWorkTime)}. You worked ${formatTime(overtime)} overtime.`;
+                    } else {
+                        const shortBy = dailyQuota - state.totalWorkTime;
+                        message = `Day Ended. Total: ${formatTime(state.totalWorkTime)}. You were short by ${formatTime(shortBy)}.`;
+                    }
+                    summaryEl.textContent = message;
+                    summaryEl.style.display = 'block';
+                } else {
+                    summaryEl.style.display = 'none';
+                }
+            }
+
+            // Event Listeners for Buttons
+            inBtn.addEventListener('click', () => {
+                state.isWorking = true;
+                state.startTime = Date.now();
+                saveState();
+                updateUI();
+            });
+
+            outBtn.addEventListener('click', () => {
+                const sessionDuration = (Date.now() - state.startTime) / 1000;
+                state.totalWorkTime += sessionDuration;
+                state.isWorking = false;
+                state.startTime = null;
+                saveState();
+                updateUI();
+            });
+
+            endBtn.addEventListener('click', () => {
+                state.isDayEnded = true;
+                saveState();
+                updateUI();
+            });
+
+            // Initial load
+            loadState();
+        });
+    </script>
+</body>
+</html>
