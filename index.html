@@ -1,0 +1,263 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Work Hours Tracker</title>
+    <style>
+        /* Basic CSS for styling the web page */
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f2f5;
+            color: #333;
+        }
+        .container {
+            width: 90%;
+            max-width: 400px;
+            padding: 25px;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+        h1 {
+            font-size: 2em;
+            margin-bottom: 20px;
+        }
+        .status-display {
+            background-color: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 25px;
+        }
+        .status-display p {
+            display: flex;
+            justify-content: space-between;
+            font-size: 1.25em;
+            margin: 10px 0;
+        }
+        .status-display .value {
+            font-weight: bold;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .status-display .leave-time {
+            color: #17a2b8; /* A distinct color */
+        }
+        .status-display .break-time {
+            color: #ffc107;
+        }
+        .buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+        }
+        button {
+            padding: 15px;
+            font-size: 1.1em;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.2s, opacity 0.2s;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .btn-in { background-color: #28a745; color: white; }
+        .btn-out { background-color: #007bff; color: white; }
+        .btn-end { 
+            background-color: #dc3545; 
+            color: white; 
+            grid-column: 1 / -1; /* Spans the full width */
+        }
+        .summary {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 8px;
+            background-color: #e9ecef;
+            color: #343a40;
+            font-weight: normal;
+            line-height: 1.6;
+            text-align: left;
+            display: none;
+        }
+        .summary strong {
+            display: block;
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 1.1em;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1 style="font-family: Arial, sans-serif;">Logify</h1>
+        
+        <div class="status-display">
+            <p>Worked: <span id="workedTime" class="value">00:00:00</span></p>
+            <p>Left: <span id="leftTime" class="value">08:00:00</span></p>
+            <p>Leave At: <span id="leaveAtTime" class="value leave-time">—</span></p>
+            <p>On Break: <span id="breakTime" class="value break-time">—</span></p>
+        </div>
+        
+        <div id="summary" class="summary"></div>
+
+        <div class="buttons">
+            <button id="inBtn" class="btn-in">In</button>
+            <button id="outBtn" class="btn-out" disabled>Out</button>
+            <button id="endBtn" class="btn-end">End Day</button>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const workedTimeEl = document.getElementById('workedTime');
+            const leftTimeEl = document.getElementById('leftTime');
+            const summaryEl = document.getElementById('summary');
+            const inBtn = document.getElementById('inBtn');
+            const outBtn = document.getElementById('outBtn');
+            const endBtn = document.getElementById('endBtn');
+            const leaveAtTimeEl = document.getElementById('leaveAtTime');
+            const breakTimeEl = document.getElementById('breakTime');
+
+            const dailyQuota = 8 * 3600; 
+            let state = {
+                totalWorkTime: 0,
+                breakStartTime: null,
+                startTime: null,
+                isWorking: false,
+                isDayEnded: false,
+                firstInTime: null,
+                lastDate: new Date().toLocaleDateString(),
+                summaryMessage: ""
+            };
+
+            function loadState() {
+                const savedState = JSON.parse(localStorage.getItem('workTrackerState'));
+                const today = new Date().toLocaleDateString();
+                
+                if (savedState && savedState.lastDate === today) {
+                    state = savedState;
+                } else {
+                    localStorage.setItem('workTrackerState', JSON.stringify(state));
+                }
+                updateUI();
+            }
+
+            function saveState() {
+                localStorage.setItem('workTrackerState', JSON.stringify(state));
+            }
+            
+            function formatTime(seconds) {
+                const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
+                const m = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
+                const s = Math.floor(seconds % 60).toString().padStart(2, '0');
+                return `${h}:${m}:${s}`;
+            }
+
+            function formatLeaveTime(date) {
+                return date.toLocaleTimeString('en-US', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true
+                });
+            }
+
+            // *** REFINED AND CORRECTED LOGIC ***
+            function updateUI() {
+                let liveTotalWorkTime = state.totalWorkTime;
+                if (state.isWorking && state.startTime) {
+                    const runningSessionDuration = (Date.now() - state.startTime) / 1000;
+                    liveTotalWorkTime += runningSessionDuration;
+                }
+
+                if (state.isWorking || state.isDayEnded) {
+                    breakTimeEl.textContent = "—";
+                } else if (state.breakStartTime) {
+                    const currentBreakDuration = (Date.now() - state.breakStartTime) / 1000;
+                    breakTimeEl.textContent = formatTime(currentBreakDuration);
+                }
+
+                workedTimeEl.textContent = formatTime(liveTotalWorkTime);
+                const remainingTime = Math.max(0, dailyQuota - liveTotalWorkTime);
+                leftTimeEl.textContent = formatTime(remainingTime);
+
+                if (state.isDayEnded) {
+                    leaveAtTimeEl.textContent = "—";
+                } else if (remainingTime <= 0) {
+                    leaveAtTimeEl.textContent = "Goal Met!";
+                } else {
+                    const leaveDate = new Date(Date.now() + remainingTime * 1000);
+                    leaveAtTimeEl.textContent = formatLeaveTime(leaveDate);
+                }
+
+                inBtn.disabled = state.isWorking || state.isDayEnded;
+                outBtn.disabled = !state.isWorking || state.isDayEnded;
+                endBtn.disabled = state.isWorking || state.isDayEnded;
+
+                if (state.isDayEnded) {
+                    summaryEl.style.display = 'block';
+                    summaryEl.innerHTML = state.summaryMessage;
+                } else {
+                    summaryEl.style.display = 'none';
+                }
+            }
+
+            inBtn.addEventListener('click', () => {
+                if (!state.firstInTime) {
+                    state.firstInTime = Date.now();
+                }
+                state.isWorking = true;
+                state.startTime = Date.now();
+                state.breakStartTime = null;
+                saveState();
+            });
+
+            outBtn.addEventListener('click', () => {
+                const sessionDuration = (Date.now() - state.startTime) / 1000;
+                state.totalWorkTime += sessionDuration;
+                state.isWorking = false;
+                state.startTime = null;
+                state.breakStartTime = Date.now();
+                saveState();
+            });
+
+            endBtn.addEventListener('click', () => {
+                state.isDayEnded = true;
+                if (state.isWorking) { // If user ends day while clocked in
+                    const sessionDuration = (Date.now() - state.startTime) / 1000;
+                    state.totalWorkTime += sessionDuration;
+                    state.isWorking = false;
+                    state.startTime = null;
+                }
+
+                let message = "No work was logged today.";
+                if (state.firstInTime) {
+                    const totalSpan = (Date.now() - state.firstInTime) / 1000;
+                    const totalBreakTime = Math.max(0, totalSpan - state.totalWorkTime);
+                    message = `
+                        <strong>End of Day Summary</strong>
+                        Time Worked: ${formatTime(state.totalWorkTime)}<br>
+                        Time on Break: ${formatTime(totalBreakTime)}<br>
+                        Total Span: ${formatTime(totalSpan)}
+                    `;
+                }
+                state.summaryMessage = message;
+                saveState();
+                updateUI();
+            });
+            
+            setInterval(updateUI, 1000);
+            loadState();
+        });
+    </script>
+</body>
+</html>
